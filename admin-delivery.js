@@ -5,6 +5,7 @@ const express = require('express');
 const axios = require('axios');
 const nodemailer = require('nodemailer');
 const crypto = require('crypto');
+const {dueTag} = require('./feedback');
 
 const PREFIX = '/admin-delivery';
 const API_VERSION = '2025-01'; // نفس الإصدار الموجود في server.js الحالي
@@ -207,6 +208,32 @@ function registerAdminDelivery(app) {
   });
 
   router.get('/', (_req, res) => res.type('html').send(DASHBOARD));
+  // Private feedback overview: protected by the same admin Basic Auth as delivery page.
+  router.get('/feedback', async (_req, res) => {
+    try {
+      let url = '/orders.json';
+      let params = {status:'any',limit:250,fields:'id,name,email,tags,created_at',created_at_min:new Date(Date.now()-90*86400000).toISOString()};
+      const results=[];
+      for (let page=0;page<10;page++) {
+        const response=await shopify().get(url,{params});
+        for (const order of response.data.orders||[]) {
+          const tags=tagsOf(order);
+          const rating=tags.find(x=>x.startsWith('YN_FB_RATING_'));
+          if (rating && tags.includes('MyFatoorah')) results.push({number:order.name,rating:rating.slice('YN_FB_RATING_'.length),date:order.created_at});
+        }
+        const next=String(response.headers.link||'').split(',').find(x=>/rel="next"/.test(x));
+        const match=next&&next.match(/<([^>]+)>/);
+        if(!match)break;
+        url=match[1];params=undefined;
+      }
+      const names={EXCELLENT:'😍 ممتازة',GOOD:'😊 جيدة',IMPROVE:'😕 بحاجة لتحسين'};
+      const rows=results.map(x=>`<tr><td>${escapeHtml(x.number)}</td><td>${escapeHtml(names[x.rating]||x.rating)}</td><td>${escapeHtml(x.date)}</td></tr>`).join('');
+      res.type('html').send(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>التقييمات السرية | Yalla Ntlob</title><style>body{font-family:Arial,sans-serif;background:#f7faf8;margin:30px;color:#14352c}table{border-collapse:collapse;width:100%;background:white}th,td{border:1px solid #d5e0dc;padding:14px;text-align:right}th{background:#e5f5ec}</style><h1>💚 تقييمات الزبائن السرّية</h1><p>عدد التقييمات ضمن الطلبات المسترجعة من آخر 90 يوم: ${results.length}</p><table><tr><th>رقم الطلب</th><th>التقييم</th><th>تاريخ إنشاء الطلب</th></tr>${rows}</table><p>التقييمات لا تظهر للزوّار. لم تُعرض هنا أي عناوين بريد.</p></html>`);
+    } catch (err) {
+      console.error('FEEDBACK ADMIN REPORT:',err.response?.status||err.message);
+      res.status(502).send('تعذّر تحميل التقييمات');
+    }
+  });
   router.get('/orders', async (_req, res) => {
     try {
       const {data} = await shopify().get('/orders.json', {params:{status:'any', limit:50}});
@@ -251,7 +278,11 @@ function registerAdminDelivery(app) {
         // نترك علامة "قيد الإرسال" لتجنب أي تكرار عند فشل غير محسوم.
         return res.status(502).json({error:'تعذر تأكيد إرسال الإيميل. توقّف الإرسال الاحترازي؛ راجعي بريد Zoho والسجلات قبل أي إعادة.'});
       }
-      await saveTags(id, withTags(order, {stage, sent:[stage], clearSending:true}));
+      // Store a durable 24-hour review due date only after the delivery email succeeds.
+      const finalTags = withTags(order, {stage, sent:[stage], clearSending:true});
+      const extra = stage === 'delivered' && !finalTags.includes('YN_FB_DUE_')
+        ? `, ${dueTag()}` : '';
+      await saveTags(id, finalTags + extra);
       return res.json({ok:true});
     } catch(err) {
       console.error('DELIVERY STATUS ERROR:', err.response?.status || err.message);

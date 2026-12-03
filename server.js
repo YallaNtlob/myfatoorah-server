@@ -442,6 +442,9 @@ app.get('/error', (req, res) => {
 // لوحة إدارة طلبات Yalla Ntlob
 const { registerAdminDelivery } = require('./admin-delivery');
 registerAdminDelivery(app);
+// Private post-delivery feedback, disabled unless explicitly configured.
+const {registerFeedback} = require('./feedback');
+registerFeedback(app);
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
   console.log(`Checkout URL: ${PUBLIC_BASE_URL}/checkout`);
