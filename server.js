@@ -445,6 +445,85 @@ registerAdminDelivery(app);
 // Private post-delivery feedback, disabled unless explicitly configured.
 const {registerFeedback} = require('./feedback');
 registerFeedback(app);
+// Safe test email - Yalla Ntlob
+const nodemailerTest = require('nodemailer');
+const cryptoTest = require('crypto');
+
+let testEmailSent = false;
+
+app.post('/test-feedback-email', async (req, res) => {
+  const secret = process.env.FEEDBACK_TEST_SECRET || '';
+  const supplied = req.get('x-test-secret') || '';
+
+  const a = Buffer.from(secret);
+  const b = Buffer.from(supplied);
+
+  if (!secret || a.length !== b.length ||
+      !cryptoTest.timingSafeEqual(a, b)) {
+    return res.status(403).send('Forbidden');
+  }
+
+  if (testEmailSent) {
+    return res.status(409).send('Test already sent');
+  }
+
+  const {
+    SMTP_HOST, SMTP_PORT, SMTP_USER,
+    SMTP_PASS, SMTP_FROM, FEEDBACK_TEST_EMAIL
+  } = process.env;
+
+  if (![SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS,
+         FEEDBACK_TEST_EMAIL].every(Boolean)) {
+    return res.status(503).send('Email settings missing');
+  }
+
+  testEmailSent = true;
+
+  try {
+    const transport = nodemailerTest.createTransport({
+      host: SMTP_HOST,
+      port: Number(SMTP_PORT),
+      secure: Number(SMTP_PORT) === 465,
+      auth: {
+        user: SMTP_USER,
+        pass: SMTP_PASS
+      }
+    });
+
+    await transport.sendMail({
+      from: {
+        name: 'Yalla Ntlob',
+        address: SMTP_FROM || SMTP_USER
+      },
+      to: FEEDBACK_TEST_EMAIL,
+      subject: '💚 كيف كانت تجربتك معنا؟ - Yalla Ntlob',
+      html: `
+        <div dir="rtl" style="font-family:Arial;text-align:center;padding:30px">
+          <h1>Yalla Ntlob 💚</h1>
+          <h2>كيف كانت تجربتك معنا؟</h2>
+          <p>🌷 شكراً لثقتك فينا!</p>
+          <p>رأيك بيساعدنا نقدم خدمة أحلى دائماً.</p>
+          <div style="background:#e6f4ea;padding:18px;margin:12px">
+            😍 ممتازة
+          </div>
+          <div style="background:#e6f4ea;padding:18px;margin:12px">
+            🙂 جيدة
+          </div>
+          <div style="background:#e6f4ea;padding:18px;margin:12px">
+            😕 بحاجة لتحسين
+          </div>
+          <p>مع محبتنا، فريق Yalla Ntlob 💚</p>
+          <small>رسالة تجريبية - الخيارات للعرض فقط</small>
+        </div>
+      `
+    });
+
+    res.send('Test email sent successfully');
+  } catch (error) {
+    console.error('TEST EMAIL ERROR:', error.message);
+    res.status(502).send('Email sending failed');
+  }
+});
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
   console.log(`Checkout URL: ${PUBLIC_BASE_URL}/checkout`);
