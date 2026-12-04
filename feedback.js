@@ -91,6 +91,52 @@ function registerFeedback(app) {
     } catch(e) {console.error('FEEDBACK SUBMIT:',e.response?.status||e.message);return res.status(502).type('html').send(htmlPage('تعذّر تسجيل التقييم','حاولي مرة ثانية لاحقاً.'));}
     finally {locks.delete(parsed.id);}
   });
+ // Safe feedback preview - no emails or Shopify access
+app.get('/feedback-preview', (req, res) => {
+  res.type('html').send(`
+    <!DOCTYPE html>
+    <html lang="ar" dir="rtl">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Yalla Ntlob - Feedback Preview</title>
+    </head>
+    <body style="font-family:Arial;text-align:center;
+                 padding:40px;background:#f8faf8;">
+
+      <h2>💚 Yalla Ntlob</h2>
+
+      <h3>كيف كانت تجربتك معنا؟</h3>
+
+      <p>شكراً لثقتك فينا! 🌷</p>
+      <p>رأيك بيساعدنا نقدم خدمة أحلى دائماً.</p>
+
+      <div style="max-width:320px;margin:auto;">
+
+        <p style="background:#e6f4ea;padding:15px;
+                  border-radius:12px;">
+          😍 ممتازة
+        </p>
+
+        <p style="background:#e6f4ea;padding:15px;
+                  border-radius:12px;">
+          🙂 جيدة
+        </p>
+
+        <p style="background:#e6f4ea;padding:15px;
+                  border-radius:12px;">
+          😕 بحاجة لتحسين
+        </p>
+
+      </div>
+
+      <p>مع محبتنا، فريق Yalla Ntlob 💚</p>
+      <small>معاينة تجريبية فقط - الاختيارات غير مفعّلة</small>
+
+    </body>
+    </html>
+  `);
+});
   app.use('/feedback',router);
 
   // Configure an external scheduler to POST here every 15-30 min. Never GET, never expose secret in URL.
