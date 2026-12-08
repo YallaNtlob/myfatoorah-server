@@ -18,6 +18,8 @@ const hasRating = tags => tags.some(x => x.startsWith(RATING_PREFIX));
 const enabled = () => process.env.FEEDBACK_ENABLED === 'true';
 const baseUrl = () => String(process.env.PUBLIC_BASE_URL || '').replace(/\/$/, '');
 const configured = () => enabled() && /^[a-zA-Z0-9._-]{32,}$/.test(process.env.FEEDBACK_SECRET || '') && /^[a-zA-Z0-9._-]{32,}$/.test(process.env.FEEDBACK_CRON_SECRET || '') && /^https:\/\//.test(baseUrl());
+// An isolated one-order test; does not enable scheduled sending. Remove before production merge.
+const testConfigured = () => !enabled() && process.env.FEEDBACK_SINGLE_TEST_ENABLED === 'true' && /^\d{5,20}$/.test(process.env.FEEDBACK_TEST_ORDER_ID || '') && /^[a-zA-Z0-9._-]{32,}$/.test(process.env.FEEDBACK_SECRET || '') && /^[a-zA-Z0-9._-]{32,}$/.test(process.env.FEEDBACK_TEST_SECRET || '') && /^https:\/\//.test(baseUrl()) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(process.env.FEEDBACK_TEST_EMAIL || '');
 
 function shopify() {
   const {SHOPIFY_STORE, SHOPIFY_TOKEN} = process.env;
@@ -44,9 +46,10 @@ function sign(orderId, type, expiry) {
 }
 function token(orderId, type, expiry) {return `${orderId}.${type}.${expiry}.${sign(orderId,type,expiry)}`;}
 function readToken(value) {
-  if (!configured()) return null;
+  if (!configured() && !testConfigured()) return null;
   const m = /^(\d{5,20})\.(excellent|good|improve)\.(\d{10,13})\.([0-9a-f]{64})$/.exec(String(value||''));
   if (!m || Date.now()>Number(m[3])*1000) return null;
+  if (!configured() && (!testConfigured() || m[1] !== process.env.FEEDBACK_TEST_ORDER_ID)) return null;
   const want=Buffer.from(sign(m[1],m[2],m[3]),'hex'), got=Buffer.from(m[4],'hex');
   return want.length===got.length && crypto.timingSafeEqual(want,got) ? {id:m[1],type:m[2]} : null;
 }
@@ -84,6 +87,7 @@ function registerFeedback(app) {
     locks.add(parsed.id);
     try {
       const order=await getOrder(parsed.id), tags=tagsOf(order);
+      if (!configured() && (String(order.name) !== '#1049' || customerEmail(order).toLowerCase() !== process.env.FEEDBACK_TEST_EMAIL.toLowerCase())) return res.status(403).type('html').send(htmlPage('غير مسموح','هذا التقييم ليس ضمن الاختبار.')); 
       if(!tags.includes(SENT)) return res.status(400).type('html').send(htmlPage('التقييم غير متاح','ما تم إرسال طلب تقييم لهذا الطلب بعد.'));
       if(hasRating(tags)) return res.type('html').send(htmlPage('شكراً 💚','تم تسجيل تقييم لهذا الطلب مسبقاً.'));
       await saveTags(order,[...tags,`${RATING_PREFIX}${parsed.type.toUpperCase()}`]);
@@ -138,6 +142,54 @@ app.get('/feedback-preview', (req, res) => {
   `);
 });
   app.use('/feedback',router);
+
+  // ONE-ORDER TEST ONLY: intended for staging; remove before merging into main.
+  app.post('/internal/feedback-single-test', async (req, res) => {
+    if (!testConfigured()) return res.status(503).json({error:'Single-order test disabled'});
+    const supplied = Buffer.from(String(req.get('x-feedback-test-secret') || ''));
+    const expected = Buffer.from(process.env.FEEDBACK_TEST_SECRET);
+    if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) {
+      return res.status(403).json({error:'Forbidden'});
+    }
+    const id = process.env.FEEDBACK_TEST_ORDER_ID;
+    if (locks.has(id)) return res.status(409).json({error:'In progress'});
+    locks.add(id);
+    try {
+      let order = await getOrder(id);
+      let tags = tagsOf(order);
+      const address = customerEmail(order);
+      if (String(order.name) !== '#1049' ||
+          address.toLowerCase() !== process.env.FEEDBACK_TEST_EMAIL.toLowerCase() ||
+          !tags.includes('YN_STAGE_DELIVERED') || !tags.includes('YN_SENT_DELIVERED')) {
+        return res.status(403).json({error:'Order not eligible for this test'});
+      }
+      if (tags.includes(SENT) || tags.includes(SENDING) || hasRating(tags)) {
+        return res.status(409).json({error:'Already sent, sending, or rated'});
+      }
+      // Set an in-flight marker before SMTP. If delivery is uncertain, do not retry automatically.
+      order = await saveTags(order, [...tags, SENDING]);
+      try {
+        const email = feedbackEmail(order);
+        await mailer().sendMail({
+          from: {name:'Yalla Ntlob',address:process.env.SMTP_FROM || process.env.SMTP_USER},
+          to: address, subject: email.subject, html: email.html
+        });
+      } catch (e) {
+        console.error('SINGLE TEST EMAIL UNCERTAIN', e.code || e.message);
+        return res.status(502).json({error:'SMTP result uncertain; inspect order tags before retrying'});
+      }
+      try {
+        await saveTags(order, [...tagsOf(order).filter(t => t !== SENDING), SENT]);
+        return res.json({ok:true,order:'#1049',sentTo:'configured test email'});
+      } catch (e) {
+        console.error('SINGLE TEST TAG UPDATE UNCERTAIN', e.response?.status || e.message);
+        return res.status(502).json({error:'Email may have been sent; tag update failed, do not retry'});
+      }
+    } catch (e) {
+      console.error('SINGLE TEST ERROR', e.response?.status || e.message);
+      return res.status(502).json({error:'Test failed; check server logs'});
+    } finally { locks.delete(id); }
+  });
 
   // Configure an external scheduler to POST here every 15-30 min. Never GET, never expose secret in URL.
   app.post('/internal/feedback-dispatch', async(req,res)=>{

@@ -1,0 +1,34 @@
+Yalla Ntlob — single-order test, development branch only
+
+Only feedback.js was provided; these changes have NOT been deployed, and email delivery has NOT been tested.
+
+This file adds a temporary POST /internal/feedback-single-test endpoint.
+It is restricted to the Shopify numeric order ID specified by FEEDBACK_TEST_ORDER_ID,
+requires the Shopify order's display name to be exactly #1049, verifies that its
+customer email matches FEEDBACK_TEST_EMAIL and that delivery tags are present,
+and requires header x-feedback-test-secret matching FEEDBACK_TEST_SECRET.
+
+Required staging environment variables:
+ FEEDBACK_ENABLED=false
+ FEEDBACK_SINGLE_TEST_ENABLED=true
+ FEEDBACK_TEST_ORDER_ID=<numeric Shopify internal ID from order admin URL, NOT 1049>
+ FEEDBACK_TEST_EMAIL=<email address on order #1049>
+ FEEDBACK_TEST_SECRET=<random secret of >=32 letters/numbers/underscore/dot/hyphen>
+ FEEDBACK_SECRET=<different long random signing key>
+ PUBLIC_BASE_URL=<HTTPS staging URL>
+ SHOPIFY_STORE=<store domain; only after deliberate authorization for one-order test>
+ SHOPIFY_TOKEN=<minimum-permission authorized API token>
+ SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
+
+Never put secrets into GitHub, URLs, or chat. Do not copy production Shopify tokens
+into staging without an explicit scoped authorization and security review. A Shopify
+token may grant access to more than the one test order: this code restricts its own
+behavior but cannot reduce token permissions.
+
+DO NOT merge this temporary file into main.
+DO NOT set FEEDBACK_ENABLED=true for this test.
+DO NOT trigger the dispatch endpoint.
+Review and validate staging security, authentication, and environment first.
+The emailed rating link works only on the staging server while the restricted test
+is enabled and the production store is accessible. Remove test route and secrets
+as soon as the test is completed.
