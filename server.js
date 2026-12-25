@@ -201,6 +201,12 @@ async function createShopifyOrder(data) {
 العنوان: ${safeRecipientAddress}
 المنطقة: ${safeRecipientCity}
 
+
+📅 موعد التوصيل:
+تاريخ التوصيل: ${data.deliverySchedule?.date || 'غير محدد'}
+ساعة التوصيل: ${data.deliverySchedule?.time || 'غير محدد'}
+التوقيت: دمشق - سوريا
+
 🧾 معلومات صاحب الطلب:
 الاسم: ${safeBillingName}
 الهاتف: ${safeBillingPhone || '-'}
