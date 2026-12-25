@@ -9,6 +9,15 @@ const app = express();
 
 app.use(cors());
 app.use(express.json());
+
+const { getDeliverySlots, validateDeliverySlot } =
+  require('./delivery-schedule');
+
+app.get('/api/delivery-slots', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(getDeliverySlots());
+});
+
 app.use(express.static(__dirname));
 
 const PORT = process.env.PORT || 3000;
