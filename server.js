@@ -301,6 +301,17 @@ app.post('/create-payment', async (req, res) => {
     }
 
     const data = req.body;
+
+    const deliverySchedule = validateDeliverySlot(data?.deliverySlot);
+
+if (!deliverySchedule) {
+  return res.status(400).json({
+    error: 'يرجى اختيار موعد توصيل متاح وصالح بتوقيت دمشق',
+    code: 'INVALID_DELIVERY_SLOT'
+  });
+}
+
+data.deliverySchedule = deliverySchedule;
     const amount = safeNumber(data.amount);
 
     console.log('AMOUNT RECEIVED FOR PAYMENT:', amount);
