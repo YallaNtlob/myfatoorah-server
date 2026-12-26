@@ -9,6 +9,15 @@ const app = express();
 
 app.use(cors());
 app.use(express.json());
+
+const { getDeliverySlots, validateDeliverySlot } =
+  require('./delivery-schedule');
+
+app.get('/api/delivery-slots', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(getDeliverySlots());
+});
+
 app.use(express.static(__dirname));
 
 const PORT = process.env.PORT || 3000;
@@ -192,6 +201,12 @@ async function createShopifyOrder(data) {
 العنوان: ${safeRecipientAddress}
 المنطقة: ${safeRecipientCity}
 
+
+📅 موعد التوصيل:
+تاريخ التوصيل: ${data.deliverySchedule?.date || 'غير محدد'}
+ساعة التوصيل: ${data.deliverySchedule?.time || 'غير محدد'}
+التوقيت: دمشق - سوريا
+
 🧾 معلومات صاحب الطلب:
 الاسم: ${safeBillingName}
 الهاتف: ${safeBillingPhone || '-'}
@@ -286,6 +301,17 @@ app.post('/create-payment', async (req, res) => {
     }
 
     const data = req.body;
+
+    const deliverySchedule = validateDeliverySlot(data?.deliverySlot);
+
+if (!deliverySchedule) {
+  return res.status(400).json({
+    error: 'يرجى اختيار موعد توصيل متاح وصالح بتوقيت دمشق',
+    code: 'INVALID_DELIVERY_SLOT'
+  });
+}
+
+data.deliverySchedule = deliverySchedule;
     const amount = safeNumber(data.amount);
 
     console.log('AMOUNT RECEIVED FOR PAYMENT:', amount);
